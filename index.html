@@ -2,22 +2,1497 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<m
+<!DOCTYPE html>
+<html lang="ru">
+<head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>SNOW ROUTE</title>
+
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111c;font-family:Arial,sans-serif}
+html,body{
+  margin:0;width:100%;height:100%;overflow:hidden;
+  background:#101a24;font-family:Arial,sans-serif
+}
 canvas{display:block}
-#hud{position:fixed;top:20px;left:20px;color:#d9edff;z-index:5;pointer-events:none;text-shadow:0 2px 5px #000}
+#hud{
+  position:fixed;top:20px;left:20px;color:#e4f2ff;
+  z-index:5;pointer-events:none;text-shadow:0 2px 6px #000
+}
 #title{font-size:12px;letter-spacing:5px;color:#8ecbff;margin-bottom:8px}
-#speed{font-size:42px;font-weight:800;line-height:1}
-#unit{font-size:11px;letter-spacing:3px;color:#8ca9c2}
-#status{font-size:11px;margin-top:12px;color:#9bb6cc;letter-spacing:2px}
-#help{position:fixed;bottom:18px;left:20px;color:#a9c4d9;font-size:11px;letter-spacing:1px;z-index:5;text-shadow:0 1px 4px #000}
-#weather{position:fixed;top:20px;right:20px;color:#d9edff;text-align:right;font-size:11px;letter-spacing:2px;z-index:5;text-shadow:0 1px 5px #000}
-#mobile{position:fixed;bottom:20px;right:20px;display:none;gap:10px;z-index:10}
-#mobile button{width:65px;height:65px;border:1px solid #8ecbff66;background:#102b45aa;color:white;font-size:24px;border-radius:12px}
+#speed{font-size:43px;font-weight:800;line-height:1}
+#unit{font-size:11px;letter-spacing:3px;color:#9bb4c8}
+#status{font-size:11px;margin-top:12px;color:#a8c5dc;letter-spacing:2px}
+#weather{
+  position:fixed;top:20px;right:20px;color:#e4f2ff;
+  text-align:right;font-size:11px;letter-spacing:2px;
+  z-index:5;text-shadow:0 1px 5px #000
+}
+#help{
+  position:fixed;bottom:18px;left:20px;color:#c2d4e1;
+  font-size:11px;letter-spacing:1px;z-index:5;
+  text-shadow:0 1px 5px #000;line-height:1.7
+}
+#mobile{position:fixed;bottom:20px;right:20px;display:none;gap:8px;z-index:10}
+#mobile button{
+  width:58px;height:58px;border:1px solid #8ecbff66;
+  background:#102b45bb;color:white;font-size:22px;border-radius:12px
+}
+@media(max-width:700px){
+  #mobile{display:flex}
+  #help{max-width:45%;font-size:9px}
+}
+</style>
+
+<script type="importmap">
+{
+  "imports":{
+    "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+
+<body>
+
+<div id="hud">
+  <div id="title">SNOW ROUTE // WINTER DRIVE</div>
+  <div id="speed">000</div>
+  <div id="unit">KM/H</div>
+  <div id="status">ENGINE RUNNING</div>
+</div>
+
+<div id="weather">
+  <div id="region">WINTER REGION</div>
+  <div id="clock" style="margin-top:8px">08:30</div>
+</div>
+
+<div id="help">
+  W / ↑ ACCELERATE<br>
+  S / ↓ BRAKE<br>
+  A / D STEERING<br>
+  SPACE PAUSE
+</div>
+
+<div id="mobile">
+  <button id="left">◀</button>
+  <button id="right">▶</button>
+  <button id="gas">▲</button>
+  <button id="brake">▼</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ============================================================
+// НАСТРОЙКИ
+// ============================================================
+
+const ROAD_WIDTH = 12;
+const ROAD_HALF = ROAD_WIDTH / 2;
+
+const ROAD_LENGTH = 680;
+const ROAD_ROWS = 240;
+
+const CHUNK_LENGTH = 100;
+const CHUNK_COUNT = 16;
+
+const TERRAIN_WIDTH = 260;
+const TERRAIN_SEGMENTS_X = 52;
+const TERRAIN_SEGMENTS_Z = 24;
+
+const MAX_SPEED = 145;
+
+// ============================================================
+// THREE.JS
+// ============================================================
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9bbbd0);
+scene.fog = new THREE.FogExp2(0x9bbbd0,0.0025);
+
+const camera = new THREE.PerspectiveCamera(
+  58,
+  window.innerWidth/window.innerHeight,
+  0.1,
+  2000
+);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias:true,
+  powerPreference:"high-performance"
+});
+
+renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.7));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+document.body.appendChild(renderer.domElement);
+
+// ============================================================
+// ОСВЕЩЕНИЕ
+// ============================================================
+
+const hemi = new THREE.HemisphereLight(
+  0xdceeff,
+  0x53616c,
+  1.9
+);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff0dc,2.3);
+sun.position.set(-100,150,80);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-100;
+sun.shadow.camera.right=100;
+sun.shadow.camera.top=100;
+sun.shadow.camera.bottom=-100;
+sun.shadow.bias=-0.0002;
+scene.add(sun);
+
+const ambient = new THREE.AmbientLight(0xffffff,0.3);
+scene.add(ambient);
+
+// ============================================================
+// МАТЕРИАЛЫ
+// ============================================================
+
+function material(color,roughness=0.85,metalness=0,extra={}){
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness,
+    metalness,
+    ...extra
+  });
+}
+
+const M = {
+  road:material(0x303942,0.96),
+  roadEdge:material(0xcbd9df,0.95),
+  snow:material(0xe6f0f4,1),
+  snowDark:material(0xbacbd3,1),
+  ice:material(0x8eacbd,0.3),
+  pine:material(0x193d3a,1),
+  pineDark:material(0x102c2c,1),
+  trunk:material(0x514238,1),
+  rock:material(0x657078,1),
+  rockSnow:material(0xd4e0e5,1),
+  roadLine:material(0xe2e7e7,0.8),
+  metal:material(0x35434b,0.5,0.65),
+  fence:material(0x53636c,0.65,0.45),
+  house:material(0x858e91,0.95),
+  houseWood:material(0x6d5140,0.9),
+  roof:material(0x39454c,0.9),
+  window:material(0x29485c,0.25,0.3),
+  lamp:material(0xffe7b0,0.3,0, {
+    emissive:0xffc36b,
+    emissiveIntensity:0.15
+  }),
+  asphalt:material(0x343b40,0.95),
+  sidewalk:material(0xb9c6ca,1)
+};
+
+// ============================================================
+// МАТЕМАТИКА МИРА
+// ============================================================
+
+function clamp(v,a,b){
+  return Math.max(a,Math.min(b,v));
+}
+
+function smoothstep(a,b,x){
+  const t=clamp((x-a)/(b-a),0,1);
+  return t*t*(3-2*t);
+}
+
+function gauss(x,center,width){
+  const d=(x-center)/width;
+  return Math.exp(-d*d);
+}
+
+// Положение дороги по горизонтали.
+// Аргумент z - мировая координата, отрицательная впереди.
+function curveAt(z){
+  return (
+    Math.sin(z*0.0021)*18 +
+    Math.sin(z*0.0052)*5.5 +
+    Math.sin(z*0.00065)*22 +
+    Math.sin(z*0.011)*1.4
+  );
+}
+
+// Высота дороги.
+// Медленные волны дают подъёмы и спуски.
+function elevationAt(z){
+  return (
+    2.5*Math.sin(z*0.0025) +
+    1.2*Math.sin(z*0.0065) +
+    1.5*Math.sin(z*0.0008)
+  );
+}
+
+// Производная высоты для небольшого наклона машины.
+function roadSlope(z){
+  return (
+    2.5*0.0025*Math.cos(z*0.0025) +
+    1.2*0.0065*Math.cos(z*0.0065) +
+    1.5*0.0008*Math.cos(z*0.0008)
+  );
+}
+
+// Рельеф за пределами дороги.
+// Создаёт холмы, овраги и снежные гряды.
+function baseTerrainHeight(x,z){
+  const cx=curveAt(z);
+  const dx=Math.abs(x-cx);
+
+  let h =
+    1.7*Math.sin(x*0.045+z*0.004) +
+    1.4*Math.sin(z*0.012-x*0.018) +
+    0.8*Math.sin(x*0.11+z*0.019);
+
+  // Большие холмы
+  h += 8*gauss(z,-240,75)*gauss(x-cx,45,27);
+  h += 11*gauss(z,-430,95)*gauss(x-cx,-58,34);
+  h += 7*gauss(z,-780,100)*gauss(x-cx,72,40);
+
+  // Овраги
+  h -= 8*gauss(z,-340,55)*gauss(x-cx,32,13);
+  h -= 6*gauss(z,-670,65)*gauss(x-cx,-35,17);
+  h -= 9*gauss(z,-1120,75)*gauss(x-cx,47,18);
+
+  // Небольшие локальные неровности
+  h += 1.2*Math.sin(x*0.22+z*0.08)*Math.sin(z*0.055);
+
+  return h;
+}
+
+// Рельеф плавно опускается к дороге.
+// Благодаря этому дорога не оказывается под землёй.
+function terrainHeight(x,z){
+  const roadX=curveAt(z);
+  const dx=Math.abs(x-roadX);
+  const roadY=elevationAt(z);
+
+  const base=baseTerrainHeight(x,z);
+
+  if(dx<6.4){
+    return roadY-0.13;
+  }
+
+  const blend=1-smoothstep(6.4,19,dx);
+  return THREE.MathUtils.lerp(base,roadY-0.12,blend);
+}
+
+// ============================================================
+// ОБЩИЕ ФУНКЦИИ ГЕОМЕТРИИ
+// ============================================================
+
+function addBox(parent,w,h,d,mat,x,y,z){
+  const mesh=new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),
+    mat
+  );
+  mesh.position.set(x,y,z);
+  mesh.castShadow=true;
+  mesh.receiveShadow=true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addCylinder(parent,r1,r2,h,mat,x,y,z,segments=12){
+  const mesh=new THREE.Mesh(
+    new THREE.CylinderGeometry(r1,r2,h,segments),
+    mat
+  );
+  mesh.position.set(x,y,z);
+  mesh.castShadow=true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function disposeGroup(group){
+  const geometries=new Set();
+
+  group.traverse(obj=>{
+    if(obj.geometry) geometries.add(obj.geometry);
+  });
+
+  for(const geometry of geometries){
+    geometry.dispose();
+  }
+
+  group.clear();
+}
+
+// ============================================================
+// МАШИНА
+// ============================================================
+
+const car=new THREE.Group();
+scene.add(car);
+
+const blue=material(0x102b50,0.25,0.55);
+const blueDark=material(0x081a31,0.32,0.45);
+const rubber=material(0x111519,0.92);
+const rim=material(0xa9b5bb,0.3,0.85);
+const chrome=material(0xcbd5d9,0.22,0.85);
+
+const glass=material(0x1b394c,0.15,0.5,{
+  transparent:true,
+  opacity:0.92
+});
+
+const headlightMat=material(0xffffff,0.18,0.1,{
+  emissive:0xe5f3ff,
+  emissiveIntensity:2
+});
+
+const tailMat=material(0x9b1010,0.2,0.1,{
+  emissive:0xff1010,
+  emissiveIntensity:1.6
+});
+
+// Кузов
+addBox(car,2.05,0.58,4.25,blue,0,0.78,0);
+addBox(car,1.95,0.17,3.95,blueDark,0,1.04,0);
+addBox(car,1.92,0.19,1.35,blue,0,1.1,-1.35);
+addBox(car,1.96,0.22,0.85,blue,0,1.1,1.65);
+addBox(car,1.75,0.15,3.8,blueDark,0,0.47,0);
+
+// Кабина
+addBox(car,1.65,0.85,1.95,blue,0,1.58,0.15);
+
+const frontGlass=addBox(car,1.55,0.64,0.08,glass,0,1.62,-0.83);
+frontGlass.rotation.x=-0.25;
+
+const rearGlass=addBox(car,1.5,0.58,0.08,glass,0,1.62,1.13);
+rearGlass.rotation.x=0.25;
+
+addBox(car,0.08,0.7,1.75,blueDark,-0.79,1.55,0.15);
+addBox(car,0.08,0.7,1.75,blueDark,0.79,1.55,0.15);
+
+// Бамперы
+addBox(car,2.12,0.24,0.2,chrome,0,0.55,-2.16);
+addBox(car,2.12,0.24,0.2,blueDark,0,0.55,2.16);
+
+// Решётка
+addBox(car,0.95,0.32,0.045,material(0x101a22,0.4,0.4),0,0.82,-2.17);
+
+for(let i=0;i<7;i++){
+  addBox(car,0.035,0.25,0.025,chrome,-0.4+i*0.13,0.82,-2.2);
+}
+
+// Фары и задние фонари
+for(const x of [-0.72,0.72]){
+  addBox(car,0.42,0.2,0.07,headlightMat,x,0.94,-2.18);
+  addBox(car,0.46,0.035,0.08,blueDark,x,1.07,-2.17);
+  addBox(car,0.38,0.22,0.07,tailMat,x,0.91,2.18);
+}
+
+// Зеркала
+for(const x of [-1.1,1.1]){
+  addBox(car,0.12,0.1,0.3,blueDark,x,1.35,-0.6);
+  addBox(car,0.22,0.13,0.18,blue,x*1.04,1.4,-0.65);
+}
+
+// Ручки дверей
+for(const x of [-1.035,1.035]){
+  for(const z of [-0.3,0.65]){
+    addBox(car,0.035,0.055,0.25,chrome,x,1.0,z);
+  }
+}
+
+// Колёса
+const wheels=[];
+
+function createWheel(x,z){
+  const wheel=new THREE.Group();
+  wheel.position.set(x,0.58,z);
+  car.add(wheel);
+
+  const tire=new THREE.Mesh(
+    new THREE.CylinderGeometry(0.48,0.48,0.28,24),
+    rubber
+  );
+  tire.rotation.z=Math.PI/2;
+  tire.castShadow=true;
+  wheel.add(tire);
+
+  const rimMesh=new THREE.Mesh(
+    new THREE.CylinderGeometry(0.29,0.29,0.295,16),
+    rim
+  );
+  rimMesh.rotation.z=Math.PI/2;
+  wheel.add(rimMesh);
+
+  const hub=new THREE.Mesh(
+    new THREE.CylinderGeometry(0.1,0.1,0.31,12),
+    chrome
+  );
+  hub.rotation.z=Math.PI/2;
+  wheel.add(hub);
+
+  for(let i=0;i<8;i++){
+    const spoke=addBox(wheel,0.045,0.38,0.035,chrome,0,0,0);
+    spoke.rotation.z=i*Math.PI/4;
+  }
+
+  wheels.push(wheel);
+}
+
+createWheel(-1.05,-1.35);
+createWheel(1.05,-1.35);
+createWheel(-1.05,1.35);
+createWheel(1.05,1.35);
+
+// Номер
+addBox(car,0.65,0.14,0.035,material(0xe1e7e9),0,0.58,-2.29);
+
+// Свет фар
+const headlights=[];
+
+for(const x of [-0.72,0.72]){
+  const light=new THREE.SpotLight(
+    0xd9edff,0,85,Math.PI/7,0.5,1.2
+  );
+
+  light.position.set(x,0.95,-2.15);
+  light.target.position.set(x,0,-35);
+
+  car.add(light);
+  car.add(light.target);
+  headlights.push(light);
+}
+
+// ============================================================
+// ДОРОГА
+// ============================================================
+
+// Геометрия дороги создаётся один раз.
+// Далее обновляются только координаты вершин.
+
+const roadVertices=[];
+const roadIndices=[];
+const roadUV=[];
+
+const ROAD_COLUMNS=8;
+
+for(let i=0;i<=ROAD_ROWS;i++){
+  const z=20-(ROAD_LENGTH+20)*i/ROAD_ROWS;
+
+  for(let j=0;j<=ROAD_COLUMNS;j++){
+    const x=-ROAD_HALF+ROAD_WIDTH*j/ROAD_COLUMNS;
+    roadVertices.push(x,0,z);
+    roadUV.push(j/ROAD_COLUMNS,i/ROAD_ROWS);
+  }
+}
+
+for(let i=0;i<ROAD_ROWS;i++){
+  for(let j=0;j<ROAD_COLUMNS;j++){
+    const a=i*(ROAD_COLUMNS+1)+j;
+    const b=a+1;
+    const c=a+ROAD_COLUMNS+1;
+    const d=c+1;
+
+    roadIndices.push(a,c,b,b,c,d);
+  }
+}
+
+const roadGeometry=new THREE.BufferGeometry();
+
+roadGeometry.setAttribute(
+  'position',
+  new THREE.Float32BufferAttribute(roadVertices,3)
+);
+
+roadGeometry.setAttribute(
+  'uv',
+  new THREE.Float32BufferAttribute(roadUV,2)
+);
+
+roadGeometry.setIndex(roadIndices);
+
+const road=new THREE.Mesh(roadGeometry,M.road);
+road.receiveShadow=true;
+scene.add(road);
+
+// Снежные обочины
+const shoulders=[];
+
+for(const side of [-1,1]){
+  const geo=new THREE.BufferGeometry();
+  const vertices=new Float32Array((ROAD_ROWS+1)*2*3);
+  const indices=[];
+
+  for(let i=0;i<ROAD_ROWS;i++){
+    const a=i*2;
+    const b=a+1;
+    const c=a+2;
+    const d=a+3;
+    indices.push(a,c,b,b,c,d);
+  }
+
+  geo.setAttribute('position',new THREE.BufferAttribute(vertices,3));
+  geo.setIndex(indices);
+
+  const mesh=new THREE.Mesh(geo,M.roadEdge);
+  mesh.receiveShadow=true;
+  scene.add(mesh);
+
+  shoulders.push({mesh,side});
+}
+
+// Разметка
+const centerLines=[];
+
+for(let i=0;i<38;i++){
+  const line=new THREE.Mesh(
+    new THREE.BoxGeometry(0.12,0.035,4.2),
+    M.roadLine
+  );
+  scene.add(line);
+  centerLines.push(line);
+}
+
+function updateRoad(){
+  const pos=roadGeometry.attributes.position.array;
+  let k=0;
+
+  for(let i=0;i<=ROAD_ROWS;i++){
+    const z=20-(ROAD_LENGTH+20)*i/ROAD_ROWS;
+    const worldZ=z-worldProgress;
+    const center=curveAt(worldZ);
+    const height=elevationAt(worldZ);
+
+    for(let j=0;j<=ROAD_COLUMNS;j++){
+      const offset=-ROAD_HALF+ROAD_WIDTH*j/ROAD_COLUMNS;
+
+      pos[k++]=center+offset;
+      pos[k++]=height+0.025;
+      pos[k++]=z;
+    }
+  }
+
+  roadGeometry.attributes.position.needsUpdate=true;
+  roadGeometry.computeVertexNormals();
+
+  // Обочины
+  for(const shoulder of shoulders){
+    const p=shoulder.mesh.geometry.attributes.position.array;
+    let n=0;
+
+    for(let i=0;i<=ROAD_ROWS;i++){
+      const z=20-(ROAD_LENGTH+20)*i/ROAD_ROWS;
+      const worldZ=z-worldProgress;
+      const center=curveAt(worldZ);
+      const y=elevationAt(worldZ)-0.005;
+      const side=shoulder.side;
+
+      p[n++]=center+side*6.0;
+      p[n++]=y;
+      p[n++]=z;
+
+      p[n++]=center+side*8.1;
+      p[n++]=y-0.03;
+      p[n++]=z;
+    }
+
+    shoulder.mesh.geometry.attributes.position.needsUpdate=true;
+    shoulder.mesh.geometry.computeVertexNormals();
+  }
+
+  // Прерывистая центральная разметка
+  for(let i=0;i<centerLines.length;i++){
+    const z=15-i*17;
+    const worldZ=z-worldProgress;
+
+    centerLines[i].position.set(
+      curveAt(worldZ),
+      elevationAt(worldZ)+0.055,
+      z
+    );
+
+    centerLines[i].rotation.x=-roadSlope(worldZ);
+  }
+}
+
+// ============================================================
+// ЛАНДШАФТ
+// ============================================================
+
+// Большая дальняя снежная поверхность
+const farGround=new THREE.Mesh(
+  new THREE.PlaneGeometry(3000,2500),
+  M.snow
+);
+farGround.rotation.x=-Math.PI/2;
+farGround.position.set(0,-12,-850);
+farGround.receiveShadow=true;
+scene.add(farGround);
+
+// ============================================================
+// ГОРЫ НА ГОРИЗОНТЕ
+// ============================================================
+
+const mountains=new THREE.Group();
+scene.add(mountains);
+
+function createMountain(x,z,height,width){
+  const group=new THREE.Group();
+  group.position.set(x,0,z);
+  mountains.add(group);
+
+  const body=new THREE.Mesh(
+    new THREE.ConeGeometry(width,height,8,3),
+    material(0x657b88,1,0,{flatShading:true})
+  );
+
+  body.position.y=height/2-1;
+  body.castShadow=true;
+  group.add(body);
+
+  const peak=new THREE.Mesh(
+    new THREE.ConeGeometry(width*0.43,height*0.45,8,2),
+    M.snow
+  );
+
+  peak.position.y=height*0.79;
+  group.add(peak);
+}
+
+for(let i=0;i<22;i++){
+  createMountain(
+    (Math.random()-0.5)*500,
+    -350-Math.random()*900,
+    45+Math.random()*90,
+    25+Math.random()*45
+  );
+}
+
+// ============================================================
+// ДЕРЕВЬЯ
+// ============================================================
+
+function createTree(parent,x,y,z,scale=1){
+  const tree=new THREE.Group();
+  tree.position.set(x,y,z);
+  tree.scale.setScalar(scale);
+  parent.add(tree);
+
+  addCylinder(
+    tree,0.14,0.22,2.3,
+    M.trunk,0,0.9,0,8
+  );
+
+  for(let i=0;i<4;i++){
+    const h=2.6-i*0.37;
+    const radius=1.35-i*0.19;
+
+    const cone=new THREE.Mesh(
+      new THREE.ConeGeometry(radius,h,7),
+      i%2?M.pine:M.pineDark
+    );
+
+    cone.position.y=1.45+i*0.75;
+    cone.castShadow=true;
+    tree.add(cone);
+
+    const snowCap=new THREE.Mesh(
+      new THREE.ConeGeometry(radius*0.84,h*0.55,7),
+      M.snow
+    );
+
+    snowCap.position.y=cone.position.y+h*0.18;
+    snowCap.scale.set(1,0.65,1);
+    tree.add(snowCap);
+  }
+
+  return tree;
+}
+
+// ============================================================
+// КАМНИ
+// ============================================================
+
+function createRock(parent,x,y,z,scale=1){
+  const rock=new THREE.Group();
+  rock.position.set(x,y,z);
+  rock.scale.setScalar(scale);
+  parent.add(rock);
+
+  const base=new THREE.Mesh(
+    new THREE.DodecahedronGeometry(1,0),
+    M.rock
+  );
+
+  base.scale.set(1.5,0.75,1.2);
+  base.position.y=0.6;
+  base.rotation.set(Math.random(),Math.random(),Math.random());
+  base.castShadow=true;
+  rock.add(base);
+
+  const cap=new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.9,0),
+    M.rockSnow
+  );
+
+  cap.scale.set(1.5,0.3,1.2);
+  cap.position.y=1.08;
+  rock.add(cap);
+}
+
+// ============================================================
+// ФОНАРИ
+// ============================================================
+
+function createLamp(parent,x,y,z){
+  const lamp=new THREE.Group();
+  lamp.position.set(x,y,z);
+  parent.add(lamp);
+
+  addCylinder(
+    lamp,0.08,0.13,6.5,
+    M.fence,0,3.25,0
+  );
+
+  const arm=addBox(
+    lamp,1.3,0.1,0.1,M.fence,0.55,6.35,0
+  );
+  arm.rotation.z=-0.1;
+
+  const bulb=new THREE.Mesh(
+    new THREE.SphereGeometry(0.22,10,8),
+    M.lamp
+  );
+
+  bulb.position.set(1.1,6.25,0);
+  lamp.add(bulb);
+}
+
+// ============================================================
+// ОГРАЖДЕНИЯ
+// ============================================================
+
+function createFence(parent,x,y,z){
+  const fence=new THREE.Group();
+  fence.position.set(x,y,z);
+  parent.add(fence);
+
+  for(let i=0;i<5;i++){
+    addBox(
+      fence,0.13,1.1,0.13,
+      M.fence,0,0.55,-i*2
+    );
+  }
+
+  addBox(fence,0.12,0.12,8,M.fence,0,0.85,-4);
+  addBox(fence,0.12,0.12,8,M.fence,0,0.45,-4);
+}
+
+// ============================================================
+// ДОРОЖНЫЕ ЗНАКИ
+// ============================================================
+
+function createSign(parent,x,y,z,type=0){
+  const sign=new THREE.Group();
+  sign.position.set(x,y,z);
+  parent.add(sign);
+
+  addCylinder(
+    sign,0.055,0.055,2.7,
+    M.fence,0,1.35,0
+  );
+
+  const board=new THREE.Mesh(
+    new THREE.BoxGeometry(0.85,0.85,0.12),
+    material(type===0?0x1b4f74:0x9b2929,0.5)
+  );
+
+  board.position.y=2.5;
+  sign.add(board);
+
+  const inner=new THREE.Mesh(
+    new THREE.BoxGeometry(0.67,0.67,0.13),
+    material(0xe4eaf0,0.5)
+  );
+
+  inner.position.y=2.5;
+  sign.add(inner);
+}
+
+// ============================================================
+// ГОРОДСКИЕ ДОМА
+// ============================================================
+
+function createHouse(parent,x,y,z,scale=1,style=0){
+  const house=new THREE.Group();
+  house.position.set(x,y,z);
+  house.scale.setScalar(scale);
+  parent.add(house);
+
+  const wallMat=style===0?M.house:M.houseWood;
+
+  addBox(house,6,3.5,5,wallMat,0,1.75,0);
+
+  const roof=new THREE.Mesh(
+    new THREE.ConeGeometry(4.6,2.2,4),
+    M.roof
+  );
+
+  roof.position.y=4.4;
+  roof.rotation.y=Math.PI/4;
+  roof.scale.set(1,1,0.75);
+  roof.castShadow=true;
+  house.add(roof);
+
+  const snowRoof=new THREE.Mesh(
+    new THREE.ConeGeometry(4.7,1.1,4),
+    M.snow
+  );
+
+  snowRoof.position.y=4.95;
+  snowRoof.rotation.y=Math.PI/4;
+  snowRoof.scale.set(1,1,0.75);
+  house.add(snowRoof);
+
+  for(const wx of [-1.8,1.8]){
+    addBox(
+      house,0.95,1.0,0.08,
+      M.window,wx,2.2,2.55
+    );
+
+    addBox(
+      house,1.03,0.07,0.09,
+      M.houseWood,wx,2.2,2.6
+    );
+  }
+
+  addBox(
+    house,1.1,2.1,0.12,
+    M.houseWood,0,1.05,2.56
+  );
+
+  addBox(
+    house,0.45,1.6,0.45,
+    M.houseWood,1.5,5,0.5
+  );
+}
+
+// ============================================================
+// ВЪЕЗДЫ В ГОРОДКИ
+// ============================================================
+
+function createTownDriveway(parent,center,side,localZ,worldZ){
+  const x=center+side*15;
+  const y=terrainHeight(x,worldZ);
+
+  const roadPart=new THREE.Mesh(
+    new THREE.BoxGeometry(19,0.12,4.4),
+    M.asphalt
+  );
+
+  roadPart.position.set(
+    center+side*15,
+    y+0.03,
+    localZ
+  );
+
+  roadPart.rotation.y=side===1?0:Math.PI;
+  roadPart.receiveShadow=true;
+  parent.add(roadPart);
+
+  // Снежные края въезда
+  for(const s of [-1,1]){
+    addBox(
+      parent,19,0.25,0.45,
+      M.snow,
+      center+side*15,
+      y+0.12,
+      localZ+s*2.4
+    );
+  }
+}
+
+// ============================================================
+// БИОМЫ
+// ============================================================
+
+function getBiome(worldZ){
+  const phase=Math.floor(Math.abs(worldZ)/550)%4;
+
+  if(phase===0) return "FOREST";
+  if(phase===1) return "HIGHLANDS";
+  if(phase===2) return "TOWN";
+  return "OPEN SNOW";
+}
+
+// ============================================================
+// ГЕОМЕТРИЯ ЛАНДШАФТНЫХ ЧАНКОВ
+// ============================================================
+
+// Каждый чанк имеет:
+// 1. собственную геометрию рельефа;
+// 2. объекты в локальных координатах;
+// 3. мировую координату начала.
+// Чанк движется только через group.position.z.
+// Это исключает двойное перемещение объектов.
+
+function createTerrainGeometry(worldZ){
+  const vertices=[];
+  const indices=[];
+
+  for(let iz=0;iz<=TERRAIN_SEGMENTS_Z;iz++){
+    const localZ=-CHUNK_LENGTH*iz/TERRAIN_SEGMENTS_Z;
+    const wz=worldZ+localZ;
+
+    for(let ix=0;ix<=TERRAIN_SEGMENTS_X;ix++){
+      const x=-TERRAIN_WIDTH/2+
+        TERRAIN_WIDTH*ix/TERRAIN_SEGMENTS_X;
+
+      const y=terrainHeight(x,wz);
+
+      vertices.push(x,y,localZ);
+    }
+  }
+
+  for(let iz=0;iz<TERRAIN_SEGMENTS_Z;iz++){
+    for(let ix=0;ix<TERRAIN_SEGMENTS_X;ix++){
+      const a=iz*(TERRAIN_SEGMENTS_X+1)+ix;
+      const b=a+1;
+      const c=a+TERRAIN_SEGMENTS_X+1;
+      const d=c+1;
+
+      indices.push(a,c,b,b,c,d);
+    }
+  }
+
+  const geometry=new THREE.BufferGeometry();
+
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(vertices,3)
+  );
+
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+
+  return geometry;
+}
+
+// ============================================================
+// СОЗДАНИЕ ЧАНКА
+// ============================================================
+
+function buildChunk(chunk){
+  const group=chunk.group;
+  const worldZ=chunk.worldZ;
+
+  disposeGroup(group);
+
+  // Рельеф
+  const terrain=new THREE.Mesh(
+    createTerrainGeometry(worldZ),
+    M.snow
+  );
+
+  terrain.receiveShadow=true;
+  group.add(terrain);
+
+  const biome=getBiome(worldZ);
+
+  for(const side of [-1,1]){
+    // Объекты ставятся не ближе 9 метров к центру дороги.
+    // Поэтому они не пересекают проезжую часть.
+    const count=biome==="FOREST"?9:biome==="TOWN"?3:6;
+
+    for(let i=0;i<count;i++){
+      const localZ=-8-i*10-Math.random()*5;
+      const wz=worldZ+localZ;
+      const center=curveAt(wz);
+
+      let offset=10+Math.random()*17;
+
+      if(biome==="TOWN"){
+        offset=23+Math.random()*12;
+      }
+
+      const x=center+side*offset;
+      const y=terrainHeight(x,wz);
+
+      if(biome==="FOREST" || biome==="HIGHLANDS"){
+        createTree(
+          group,
+          x,y,localZ,
+          0.7+Math.random()*1.1
+        );
+      }else if(biome==="OPEN SNOW"){
+        if(Math.random()>0.35){
+          createTree(
+            group,x,y,localZ,
+            0.55+Math.random()*0.7
+          );
+        }
+      }
+
+      if(biome==="HIGHLANDS" && Math.random()>0.45){
+        createRock(
+          group,
+          center+side*(9+Math.random()*16),
+          terrainHeight(center+side*15,wz),
+          localZ,
+          0.7+Math.random()*1.5
+        );
+      }
+
+      if(biome==="FOREST" && Math.random()>0.55){
+        createRock(
+          group,
+          x+side*2,
+          terrainHeight(x+side*2,wz),
+          localZ,
+          0.5+Math.random()*0.8
+        );
+      }
+    }
+
+    // Ограждения
+    if(biome==="HIGHLANDS" || biome==="TOWN"){
+      const wz=worldZ-35;
+      const x=curveAt(wz)+side*8.5;
+      createFence(
+        group,x,
+        terrainHeight(x,wz),
+        -35
+      );
+    }
+
+    // Фонари и дома в городке
+    if(biome==="TOWN"){
+      for(let i=0;i<3;i++){
+        const localZ=-12-i*30;
+        const wz=worldZ+localZ;
+        const center=curveAt(wz);
+
+        const lampX=center+side*9.5;
+        createLamp(
+          group,
+          lampX,
+          terrainHeight(lampX,wz),
+          localZ
+        );
+
+        const houseX=center+side*(27+Math.random()*5);
+        createHouse(
+          group,
+          houseX,
+          terrainHeight(houseX,wz),
+          localZ-8,
+          0.75+Math.random()*0.35,
+          Math.random()>0.5?1:0
+        );
+      }
+
+      if(side===1 && Math.random()>0.25){
+        createTownDriveway(
+          group,
+          curveAt(worldZ-55),
+          side,
+          -55,
+          worldZ-55
+        );
+      }
+    }
+
+    // Дорожные знаки
+    if(Math.random()>0.68){
+      const localZ=-75;
+      const wz=worldZ+localZ;
+      const x=curveAt(wz)+side*8.5;
+
+      createSign(
+        group,
+        x,
+        terrainHeight(x,wz),
+        localZ,
+        Math.random()>0.5?1:0
+      );
+    }
+  }
+
+  // Дополнительные снежные гряды в открытой местности
+  if(biome==="OPEN SNOW" || biome==="HIGHLANDS"){
+    for(let i=0;i<5;i++){
+      const localZ=-Math.random()*CHUNK_LENGTH;
+      const wz=worldZ+localZ;
+      const side=Math.random()>0.5?1:-1;
+      const x=curveAt(wz)+side*(20+Math.random()*35);
+
+      const hill=new THREE.Mesh(
+        new THREE.SphereGeometry(1,9,7),
+        M.snow
+      );
+
+      const scale=4+Math.random()*9;
+      hill.scale.set(scale,1.2+Math.random()*2,scale*0.8);
+      hill.position.set(
+        x,
+        terrainHeight(x,wz)+0.3,
+        localZ
+      );
+      hill.receiveShadow=true;
+      group.add(hill);
+    }
+  }
+
+  // Название биома хранится для интерфейса
+  chunk.biome=biome;
+}
+
+// ============================================================
+// МИР И ПЕРЕРАБОТКА ЧАНКОВ
+// ============================================================
+
+const chunks=[];
+
+for(let i=0;i<CHUNK_COUNT;i++){
+  const group=new THREE.Group();
+  scene.add(group);
+
+  const chunk={
+    group,
+    worldZ:-i*CHUNK_LENGTH,
+    biome:""
+  };
+
+  buildChunk(chunk);
+
+  group.position.z=chunk.worldZ;
+  chunks.push(chunk);
+}
+
+function updateChunks(){
+  for(const chunk of chunks){
+
+    // Перемещаем чанк целиком.
+    chunk.group.position.z=worldProgress+chunk.worldZ;
+
+    // Если он проехал за игрока, переносим его далеко вперёд.
+    if(chunk.worldZ+worldProgress>90){
+      chunk.worldZ-=CHUNK_LENGTH*CHUNK_COUNT;
+
+      // Перестраиваем содержимое в новых мировых координатах.
+      buildChunk(chunk);
+
+      chunk.group.position.z=
+        worldProgress+chunk.worldZ;
+    }
+  }
+}
+
+// ============================================================
+// СНЕГОПАД
+// ============================================================
+
+const snowCount=4000;
+const snowPositions=new Float32Array(snowCount*3);
+const snowSpeeds=new Float32Array(snowCount);
+
+for(let i=0;i<snowCount;i++){
+  snowPositions[i*3]=(Math.random()-0.5)*180;
+  snowPositions[i*3+1]=Math.random()*45;
+  snowPositions[i*3+2]=-Math.random()*240;
+
+  snowSpeeds[i]=5+Math.random()*12;
+}
+
+const snowGeometry=new THREE.BufferGeometry();
+
+snowGeometry.setAttribute(
+  'position',
+  new THREE.BufferAttribute(snowPositions,3)
+);
+
+const snowPoints=new THREE.Points(
+  snowGeometry,
+  new THREE.PointsMaterial({
+    color:0xffffff,
+    size:0.13,
+    transparent:true,
+    opacity:0.8,
+    sizeAttenuation:true
+  })
+);
+
+scene.add(snowPoints);
+
+// ============================================================
+// УПРАВЛЕНИЕ
+// ============================================================
+
+const keys={};
+
+let speed=0;
+let steering=0;
+let worldProgress=0;
+let distance=0;
+let paused=false;
+let dayCycle=0.32;
+
+window.addEventListener('keydown',e=>{
+  keys[e.code]=true;
+
+  if(e.code==="Space"){
+    paused=!paused;
+    e.preventDefault();
+  }
+});
+
+window.addEventListener('keyup',e=>{
+  keys[e.code]=false;
+});
+
+function bindButton(id,key){
+  const el=document.getElementById(id);
+
+  el.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    keys[key]=true;
+  });
+
+  el.addEventListener('pointerup',()=>keys[key]=false);
+  el.addEventListener('pointerleave',()=>keys[key]=false);
+  el.addEventListener('pointercancel',()=>keys[key]=false);
+}
+
+bindButton("left","ArrowLeft");
+bindButton("right","ArrowRight");
+bindButton("gas","ArrowUp");
+bindButton("brake","ArrowDown");
+
+// ============================================================
+// КАМЕРА
+// ============================================================
+
+const cameraTarget=new THREE.Vector3();
+
+function updateCamera(dt){
+  const z=-worldProgress;
+  const roadX=curveAt(z);
+
+  const desired=new THREE.Vector3(
+    car.position.x+12,
+    car.position.y+13,
+    14
+  );
+
+  camera.position.lerp(
+    desired,
+    1-Math.exp(-dt*2.1)
+  );
+
+  const target=new THREE.Vector3(
+    car.position.x*0.35+roadX*0.65,
+    car.position.y+0.5,
+    -23
+  );
+
+  cameraTarget.lerp(
+    target,
+    1-Math.exp(-dt*2.5)
+  );
+
+  camera.lookAt(cameraTarget);
+}
+
+// ============================================================
+// ДВИЖЕНИЕ МАШИНЫ
+// ============================================================
+
+function updateCar(dt){
+  const accelerating=keys["ArrowUp"]||keys["KeyW"];
+  const braking=keys["ArrowDown"]||keys["KeyS"];
+  const left=keys["ArrowLeft"]||keys["KeyA"];
+  const right=keys["ArrowRight"]||keys["KeyD"];
+
+  if(accelerating){
+    speed+=27*dt;
+  }else{
+    speed-=4.5*dt;
+  }
+
+  if(braking){
+    speed-=48*dt;
+  }
+
+  speed=clamp(speed,0,MAX_SPEED);
+
+  const steerInput=(right?1:0)-(left?1:0);
+
+  steering=THREE.MathUtils.lerp(
+    steering,
+    steerInput,
+    1-Math.exp(-dt*5)
+  );
+
+  const z=-worldProgress;
+  const roadX=curveAt(z);
+
+  // Управление относительно центра дороги
+  car.position.x+=steering*dt*(1.0+speed*0.047);
+
+  const relativeX=car.position.x-roadX;
+
+  // Не даём машине бесконечно уезжать за пределы дороги
+  if(Math.abs(relativeX)>5.1){
+    speed=Math.max(0,speed-32*dt);
+    car.position.x-=Math.sign(relativeX)*dt*3.5;
+  }
+
+  // Высота и наклон по профилю дороги
+  car.position.y=elevationAt(z)+0.08;
+
+  car.rotation.z=-steering*0.075;
+  car.rotation.y=-steering*0.035;
+  car.rotation.x=-roadSlope(z)*0.8;
+
+  // Колёса
+  for(const wheel of wheels){
+    wheel.rotation.x-=speed*dt*0.09;
+  }
+
+  worldProgress+=speed*dt*0.42;
+  distance+=speed*dt/3600;
+}
+
+// ============================================================
+// ДЕНЬ / НОЧЬ
+// ============================================================
+
+function updateDayNight(dt){
+  dayCycle=(dayCycle+dt*0.000018)%1;
+
+  const t=(Math.sin(dayCycle*Math.PI*2-Math.PI/2)+1)/2;
+
+  const dayColor=new THREE.Color(0xa4c2d5);
+  const nightColor=new THREE.Color(0x071323);
+  const sky=nightColor.clone().lerp(dayColor,t);
+
+  scene.background.copy(sky);
+  scene.fog.color.copy(sky);
+
+  sun.intensity=0.25+t*2.2;
+  hemi.intensity=0.35+t*1.65;
+  ambient.intensity=0.1+t*0.25;
+
+  const night=1-t;
+
+  M.lamp.emissiveIntensity=night*2.5;
+
+  for(const light of headlights){
+    light.intensity=night>0.45?3.5:0;
+  }
+
+  const hours=Math.floor(dayCycle*24);
+  document.getElementById("clock").textContent=
+    String(hours).padStart(2,"0")+":30";
+}
+
+// ============================================================
+// HUD
+// ============================================================
+
+function updateHUD(){
+  document.getElementById("speed").textContent=
+    String(Math.round(speed)).padStart(3,"0");
+
+  document.getElementById("status").textContent=
+    paused?"PAUSED":"ENGINE RUNNING";
+
+  const biome=getBiome(-worldProgress);
+
+  const names={
+    "FOREST":"DENSE FOREST",
+    "HIGHLANDS":"MOUNTAIN ROAD",
+    "TOWN":"WINTER TOWN",
+    "OPEN SNOW":"OPEN SNOWFIELD"
+  };
+
+  document.getElementById("region").textContent=names[biome];
+}
+
+// ============================================================
+// ГЛАВНЫЙ ЦИКЛ
+// ============================================================
+
+const clock=new THREE.Clock();
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  const dt=Math.min(clock.getDelta(),0.04);
+
+  if(!paused){
+    updateCar(dt);
+    updateRoad();
+    updateChunks();
+    updateCamera(dt);
+    updateDayNight(dt);
+
+    // Снегопад
+    const p=snowGeometry.attributes.position.array;
+
+    for(let i=0;i<snowCount;i++){
+      const k=i*3;
+
+      p[k+1]-=snowSpeeds[i]*dt;
+      p[k+2]+=speed*dt*0.42+snowSpeeds[i]*dt*0.4;
+      p[k]+=Math.sin(distance*0.1+i)*dt*0.3;
+
+      if(p[k+1]<-1){
+        p[k+1]=35+Math.random()*10;
+      }
+
+      if(p[k+2]>25){
+        p[k+2]=-240-Math.random()*20;
+      }
+    }
+
+    snowGeometry.attributes.position.needsUpdate=true;
+
+    updateHUD();
+  }
+
+  renderer.render(scene,camera);
+}
+
+animate();
+
+// ============================================================
+// RESIZE
+// ============================================================
+
+window.addEventListener("resize",()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(
+    window.innerWidth,
+    window.innerHeight
+  );
+});
+
+</script>
+</body>
+</html>
+ht:65px;border:1px solid #8ecbff66;background:#102b45aa;color:white;font-size:24px;border-radius:12px}
 @media(max-width:700px){#mobile{display:flex}#help{max-width:45%}}
 </style>
 <script type="importmap">
